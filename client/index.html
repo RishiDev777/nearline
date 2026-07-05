@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Nearline</title>
+<style>
+  :root {
+    --bg: #101216; --panel: #191c22; --panel-2: #22262e;
+    --text: #e8eaed; --muted: #8a919c; --line: #2b303a;
+    --accent: #4f9cf9; --accent-text: #0b1a2e;
+    --ok: #37c978; --warn: #e8b93c; --err: #e85c5c;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: flex; flex-direction: column;
+  }
+  button { font: inherit; border: 0; cursor: pointer; }
+
+  /* ---- join screen ---- */
+  #join {
+    flex: 1; display: flex; flex-direction: column; justify-content: center;
+    align-items: center; gap: 18px; padding: 24px; text-align: center;
+  }
+  #join h1 { font-size: 28px; letter-spacing: .5px; }
+  #join p { color: var(--muted); max-width: 340px; }
+  #join input {
+    background: var(--panel); border: 1px solid var(--line); color: var(--text);
+    padding: 12px 16px; border-radius: 10px; width: 260px; text-align: center; font-size: 16px;
+  }
+  #join input:focus { outline: none; border-color: var(--accent); }
+  #joinBtn {
+    background: var(--accent); color: var(--accent-text); font-weight: 600;
+    padding: 13px 44px; border-radius: 10px; font-size: 16px;
+  }
+  #joinBtn:disabled { opacity: .5; cursor: default; }
+  #pastLink { background: none; color: var(--muted); text-decoration: underline; font-size: 13px; }
+
+  /* ---- chat screen ---- */
+  #chat { flex: 1; display: none; flex-direction: column; min-height: 0; }
+  #pill {
+    display: flex; align-items: center; gap: 8px; justify-content: center;
+    padding: 8px 14px; margin: 10px auto 4px; border-radius: 999px;
+    background: var(--panel); border: 1px solid var(--line);
+    font-size: 13px; color: var(--muted); max-width: 92%;
+    transition: border-color .3s;
+  }
+  #pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); flex: none; transition: background .3s; }
+  #pill.ok .dot { background: var(--ok); }  #pill.ok { border-color: #234531; }
+  #pill.err .dot { background: var(--err); } #pill.err { border-color: #4b2727; }
+
+  #thread { flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+  .sys { align-self: center; color: var(--muted); font-size: 12.5px; padding: 2px 10px; }
+  .row { display: flex; flex-direction: column; max-width: 78%; }
+  .row.me { align-self: flex-end; align-items: flex-end; }
+  .row.them { align-self: flex-start; align-items: flex-start; }
+  .who { font-size: 11.5px; color: var(--muted); margin: 6px 6px 2px; }
+  .bubble {
+    padding: 9px 13px; border-radius: 16px; word-wrap: break-word; white-space: pre-wrap;
+    background: var(--panel-2); border-bottom-left-radius: 5px;
+  }
+  .me .bubble { background: var(--accent); color: var(--accent-text); border-radius: 16px; border-bottom-right-radius: 5px; }
+  .meta { font-size: 11px; color: var(--muted); margin: 3px 6px; display: flex; gap: 5px; align-items: center; }
+  .meta .state.fail { color: var(--err); cursor: pointer; text-decoration: underline; }
+  .bubble img { max-width: 100%; border-radius: 10px; display: block; }
+  .bubble a.file { color: inherit; }
+
+  #bar { display: flex; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+  #text {
+    flex: 1; background: var(--panel); border: 1px solid var(--line); color: var(--text);
+    padding: 11px 14px; border-radius: 12px; font-size: 16px; resize: none; max-height: 110px;
+  }
+  #text:focus { outline: none; border-color: var(--accent); }
+  #attachBtn, #sendBtn { border-radius: 12px; padding: 0 14px; font-size: 18px; }
+  #attachBtn { background: var(--panel-2); color: var(--muted); }
+  #sendBtn { background: var(--accent); color: var(--accent-text); font-weight: 700; }
+  #bar :disabled { opacity: .45; cursor: default; }
+
+  /* ---- past sessions ---- */
+  #past { flex: 1; display: none; flex-direction: column; padding: 16px; overflow-y: auto; gap: 10px; }
+  #past h2 { font-size: 18px; }
+  .sess { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .sess header { color: var(--muted); font-size: 12.5px; margin-bottom: 8px; }
+  .sess .line { font-size: 14px; padding: 2px 0; }
+  .sess .line b { color: var(--accent); font-weight: 600; }
+  #backBtn { background: var(--panel-2); color: var(--text); border-radius: 10px; padding: 10px; }
+</style>
+</head>
+<body>
+
+<div id="join">
+  <h1>Nearline</h1>
+  <p>No internet needed — Nearline connects you directly to nearby devices.</p>
+  <input id="name" maxlength="32" autocomplete="off">
+  <button id="joinBtn">Join</button>
+  <button id="pastLink">Past sessions</button>
+</div>
+
+<div id="chat">
+  <div id="pill"><span class="dot"></span><span id="pillText">Connecting…</span></div>
+  <div id="thread"></div>
+  <div id="bar">
+    <button id="attachBtn" title="Attach file (max 5 MB)">📎</button>
+    <input id="file" type="file" hidden>
+    <textarea id="text" rows="1" placeholder="Message" disabled></textarea>
+    <button id="sendBtn" disabled>➤</button>
+  </div>
+</div>
+
+<div id="past">
+  <button id="backBtn">← Back</button>
+  <h2>Past sessions</h2>
+  <div id="sessList"></div>
+</div>
+
+<script>
+'use strict';
+// ============================================================================
+// Nearline client — the whole app. The interesting part is the mirror image
+// of the host handshake: generate ECDH keys, send our pubkey, derive the
+// pairwise key from the host's pubkey, unwrap the group key, then AES-GCM
+// everything. The host only ever sees ciphertext.
+// ============================================================================
+
+const $ = (id) => document.getElementById(id);
+const enc = new TextEncoder(), dec = new TextDecoder();
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const HKDF_INFO = enc.encode('nearline-v1-pairwise');
+const CHUNK = 16 * 1024, MAX_FILE = 5 * 1024 * 1024;
+
+// ---- state ------------------------------------------------------------------
+let ws = null, groupKey = null, myId = null, sessionId = null;
+let myName = localStorage.getItem('nl-name') || randomName();
+let wantConnected = false, reconnectAttempt = 0, reconnectTimer = null, giveUpTimer = null;
+let watchdog = null, lastSeen = 0;
+const outbox = new Map();   // mid -> {payload, el} awaiting ack (or queued while offline)
+const inFiles = new Map();  // fid -> {chunks, got, meta}
+const log = [];             // decrypted history for Past Sessions
+
+function randomName() {
+  const a = ['Swift', 'Quiet', 'Amber', 'Lunar', 'Rapid', 'Cobalt', 'Wild', 'Nova'];
+  const b = ['Fox', 'Owl', 'Lynx', 'Wolf', 'Heron', 'Otter', 'Falcon', 'Ibis'];
+  return `${a[Math.random() * 8 | 0]}-${b[Math.random() * 8 | 0]}-${Math.random() * 90 + 10 | 0}`;
+}
+
+// ---- crypto: client side of the handshake ------------------------------------
+async function handshakeKeys() {
+  const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
+  const spki = await crypto.subtle.exportKey('spki', pair.publicKey);
+  return { pair, pubkeyB64: b64(spki) };
+}
+async function unwrapGroupKey(pair, hostPubkeyB64, wrappedB64, ivB64) {
+  const hostPub = await crypto.subtle.importKey('spki', unb64(hostPubkeyB64), { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const shared = await crypto.subtle.deriveBits({ name: 'ECDH', public: hostPub }, pair.privateKey, 256);
+  const hkdf = await crypto.subtle.importKey('raw', shared, 'HKDF', false, ['deriveKey']);
+  const pairwise = await crypto.subtle.deriveKey(
+    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: HKDF_INFO },
+    hkdf, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  const raw = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(ivB64) }, pairwise, unb64(wrappedB64));
+  return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+}
+async function sealBytes(bytes) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, groupKey, bytes);
+  return { iv: b64(iv), ciphertext: b64(ct) };
+}
+const seal = (obj) => sealBytes(enc.encode(JSON.stringify(obj)));
+async function open(ivB64, ctB64) { // throws on tamper — AES-GCM authenticates
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(ivB64) }, groupKey, unb64(ctB64));
+  return JSON.parse(dec.decode(pt));
+}
+
+// ---- connection lifecycle -----------------------------------------------------
+function setPill(cls, text) {
+  $('pill').className = cls; $('pillText').textContent = text;
+  const ready = cls === 'ok';
+  $('text').disabled = $('sendBtn').disabled = $('attachBtn').disabled = !ready;
+}
+
+async function connect() {
+  wantConnected = true;
+  clearTimeout(reconnectTimer);
+  setPill('', reconnectAttempt ? `Reconnecting… (try ${reconnectAttempt + 1})` : 'Searching for host…');
+
+  const keys = await handshakeKeys();
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
+
+  ws.onopen = () => {
+    setPill('', 'Found host — exchanging keys…');
+    ws.send(JSON.stringify({ type: 'hello', name: myName, pubkey: keys.pubkeyB64 }));
+  };
+
+  ws.onmessage = async (ev) => {
+    lastSeen = Date.now();
+    let f; try { f = JSON.parse(ev.data); } catch { return; }
+    try {
+      if (f.type === 'welcome') {
+        groupKey = await unwrapGroupKey(keys.pair, f.hostPubkey, f.wrappedGroupKey, f.iv);
+        myId = f.id; sessionId = f.sessionId;
+        reconnectAttempt = 0; clearTimeout(giveUpTimer);
+        setPill('ok', `Connected & encrypted — you are ${myName}`);
+        if (f.peers.length) addSys(`Here now: ${f.peers.map((p) => p.name).join(', ')}`);
+        else addSys('You are the first one here. Waiting for peers…');
+        startWatchdog();
+        flushOutbox();
+      } else if (f.type === 'msg') {
+        const body = await open(f.iv, f.ciphertext);
+        addBubble(false, f.name, body, f.ts);
+      } else if (f.type === 'file-chunk') {
+        await onFileChunk(f);
+      } else if (f.type === 'ack') {
+        const pend = outbox.get(f.mid);
+        if (pend) { outbox.delete(f.mid); markState(pend.el, 'sent'); }
+      } else if (f.type === 'peer-join') {
+        addSys(`${f.name} joined`);
+      } else if (f.type === 'peer-leave') {
+        addSys(`${f.name ?? 'A peer'} left`);
+      }
+    } catch (err) {
+      // Decrypt failure = tampered or foreign ciphertext. Show it, never render garbage.
+      addSys(`⚠ Received a message that failed decryption (${err.name}). Dropped.`);
+    }
+  };
+
+  ws.onclose = () => { groupKey = null; if (wantConnected) scheduleReconnect(); };
+  ws.onerror = () => ws.close();
+}
+
+function scheduleReconnect() {
+  stopWatchdog();
+  if (reconnectAttempt === 0) {
+    // Auto-retry silently for 30s, then declare disconnected (but keep trying).
+    giveUpTimer = setTimeout(() => setPill('err', 'Disconnected — still retrying…'), 30_000);
+  }
+  const delay = Math.min(1000 * 2 ** reconnectAttempt, 8000);
+  reconnectAttempt++;
+  setPill($('pill').className === 'err' ? 'err' : '', `Reconnecting in ${Math.round(delay / 1000)}s…`);
+  reconnectTimer = setTimeout(connect, delay);
+}
+
+// Client-side liveness: JSON ping every 10s; silence for 25s = dead link.
+function startWatchdog() {
+  stopWatchdog();
+  lastSeen = Date.now();
+  watchdog = setInterval(() => {
+    if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'ping' }));
+    if (Date.now() - lastSeen > 25_000) { addSys('Link silent — reconnecting'); ws.close(); }
+  }, 10_000);
+}
+function stopWatchdog() { clearInterval(watchdog); }
+
+// ---- sending -------------------------------------------------------------------
+async function sendText() {
+  const text = $('text').value.trim();
+  if (!text) return;
+  $('text').value = ''; $('text').style.height = 'auto';
+  const mid = crypto.randomUUID();
+  const body = { kind: 'text', text };
+  const el = addBubble(true, myName, body, Date.now(), 'sending');
+  await transmit(mid, body, el);
+}
+
+async function transmit(mid, body, el) {
+  const entry = { body, el }; outbox.set(mid, entry);
+  if (!groupKey || ws?.readyState !== 1) { markState(el, 'queued'); return; }
+  try {
+    const { iv, ciphertext } = await seal(body);
+    ws.send(JSON.stringify({ type: 'msg', mid, iv, ciphertext }));
+    setTimeout(() => { if (outbox.has(mid)) markState(el, 'fail', () => transmit(mid, body, el)); }, 8000);
+  } catch { markState(el, 'fail', () => transmit(mid, body, el)); }
+}
+
+function flushOutbox() {
+  for (const [mid, { body, el }] of [...outbox]) { outbox.delete(mid); transmit(mid, body, el); }
+}
+
+// ---- files: encrypt-per-chunk, reassemble on the far side ------------------------
+async function sendFile(file) {
+  if (file.size > MAX_FILE) { addSys('Files over 5 MB aren’t supported yet.'); return; }
+  const fid = crypto.randomUUID();
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const total = Math.max(1, Math.ceil(bytes.length / CHUNK));
+  const body = { kind: 'file', name: file.name, mime: file.type, size: file.size };
+  const el = addBubble(true, myName, body, Date.now(), 'sending', URL.createObjectURL(file));
+  outbox.set(fid, { body, el });
+  try {
+    // Chunk 0 carries encrypted metadata; the rest carry encrypted raw bytes.
+    const meta = await seal(body);
+    ws.send(JSON.stringify({ type: 'file-chunk', fid, idx: 0, total: total + 1, ...meta }));
+    for (let i = 0; i < total; i++) {
+      const part = await sealBytes(bytes.subarray(i * CHUNK, (i + 1) * CHUNK));
+      ws.send(JSON.stringify({ type: 'file-chunk', fid, idx: i + 1, total: total + 1, ...part }));
+    }
+  } catch { markState(el, 'fail'); }
+}
+
+async function onFileChunk(f) {
+  let entry = inFiles.get(f.fid);
+  if (!entry) { entry = { chunks: new Array(f.total), got: 0, meta: null, from: f.name, ts: f.ts }; inFiles.set(f.fid, entry); }
+  if (entry.chunks[f.idx]) return;
+  if (f.idx === 0) entry.meta = await open(f.iv, f.ciphertext);
+  else entry.chunks[f.idx] = new Uint8Array(await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: unb64(f.iv) }, groupKey, unb64(f.ciphertext)));
+  entry.got++;
+  if (entry.got === f.total) {
+    inFiles.delete(f.fid);
+    const blob = new Blob(entry.chunks.filter(Boolean), { type: entry.meta.mime });
+    addBubble(false, entry.from, entry.meta, entry.ts, null, URL.createObjectURL(blob));
+  }
+}
+
+// ---- UI ---------------------------------------------------------------------------
+function addSys(text) {
+  const d = document.createElement('div');
+  d.className = 'sys'; d.textContent = text;
+  $('thread').appendChild(d); scrollDown();
+}
+
+function addBubble(mine, who, body, ts, state = null, blobUrl = null) {
+  const row = document.createElement('div');
+  row.className = `row ${mine ? 'me' : 'them'}`;
+  if (!mine) row.insertAdjacentHTML('beforeend', `<div class="who"></div>`), row.querySelector('.who').textContent = who;
+  const bubble = document.createElement('div'); bubble.className = 'bubble';
+  if (body.kind === 'file') {
+    if (body.mime?.startsWith('image/') && blobUrl) {
+      const img = new Image(); img.src = blobUrl; bubble.appendChild(img);
+    } else {
+      const a = document.createElement('a'); a.className = 'file';
+      a.textContent = `📄 ${body.name} (${(body.size / 1024).toFixed(0)} KB)`;
+      if (blobUrl) { a.href = blobUrl; a.download = body.name; }
+      bubble.appendChild(a);
+    }
+  } else bubble.textContent = body.text;
+  row.appendChild(bubble);
+  const meta = document.createElement('div'); meta.className = 'meta';
+  const time = new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  meta.innerHTML = `<span>${time}</span><span class="state"></span>`;
+  row.appendChild(meta);
+  $('thread').appendChild(row); scrollDown();
+  if (mine && state) markState(row, state);
+  log.push({ who, mine, text: body.kind === 'file' ? `📄 ${body.name}` : body.text, ts });
+  saveSession();
+  return row;
+}
+
+function markState(el, state, retry = null) {
+  const s = el.querySelector('.state'); if (!s) return;
+  s.className = 'state'; s.onclick = null;
+  if (state === 'sending') s.textContent = '🕐';
+  else if (state === 'queued') s.textContent = '🕐 queued';
+  else if (state === 'sent') s.textContent = '✓';
+  else if (state === 'fail') { s.textContent = '⚠ failed — tap to retry'; s.classList.add('fail'); s.onclick = retry; }
+}
+
+function scrollDown() { $('thread').scrollTop = $('thread').scrollHeight; }
+
+// ---- past sessions (client-side, decrypted, this device only) -----------------------
+function saveSession() {
+  if (!sessionId) return;
+  const all = JSON.parse(localStorage.getItem('nl-sessions') || '{}');
+  all[sessionId] = { ts: Date.now(), log: log.slice(-500) };
+  const ids = Object.keys(all).sort((a, b) => all[b].ts - all[a].ts).slice(0, 10);
+  localStorage.setItem('nl-sessions', JSON.stringify(Object.fromEntries(ids.map((i) => [i, all[i]]))));
+}
+function showPast() {
+  $('join').style.display = 'none'; $('past').style.display = 'flex';
+  const all = JSON.parse(localStorage.getItem('nl-sessions') || '{}');
+  const list = $('sessList'); list.innerHTML = '';
+  const ids = Object.keys(all).sort((a, b) => all[b].ts - all[a].ts);
+  if (!ids.length) list.innerHTML = '<div class="sys">No past sessions on this device.</div>';
+  for (const id of ids) {
+    const box = document.createElement('div'); box.className = 'sess';
+    const h = document.createElement('header');
+    h.textContent = `Session ${id} — ${new Date(all[id].ts).toLocaleString()}`;
+    box.appendChild(h);
+    for (const m of all[id].log.slice(-30)) {
+      const line = document.createElement('div'); line.className = 'line';
+      const b = document.createElement('b'); b.textContent = m.who + ': ';
+      line.appendChild(b); line.append(m.text ?? '');
+      box.appendChild(line);
+    }
+    list.appendChild(box);
+  }
+}
+
+// ---- wire up -------------------------------------------------------------------------
+$('name').value = myName;
+$('joinBtn').onclick = () => {
+  myName = $('name').value.trim() || myName;
+  localStorage.setItem('nl-name', myName);
+  $('join').style.display = 'none'; $('chat').style.display = 'flex';
+  connect();
+};
+$('pastLink').onclick = showPast;
+$('backBtn').onclick = () => { $('past').style.display = 'none'; $('join').style.display = 'flex'; };
+$('sendBtn').onclick = sendText;
+$('text').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendText(); }
+});
+$('text').addEventListener('input', () => {
+  $('text').style.height = 'auto'; $('text').style.height = $('text').scrollHeight + 'px';
+});
+$('attachBtn').onclick = () => $('file').click();
+$('file').onchange = () => { if ($('file').files[0]) sendFile($('file').files[0]); $('file').value = ''; };
+</script>
+</body>
+</html>

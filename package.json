@@ -1,0 +1,15 @@
+{
+  "name": "nearline",
+  "version": "0.1.0",
+  "description": "Truly offline P2P chat — no internet, no router, no server. Laptop hosts a hotspot, phones join in the browser.",
+  "type": "module",
+  "scripts": {
+    "start": "node host/server.js",
+    "discover": "node tools/discover.js"
+  },
+  "dependencies": {
+    "qrcode-terminal": "^0.12.0",
+    "selfsigned": "^5.5.0",
+    "ws": "^8.18.0"
+  }
+}

@@ -1,0 +1,4 @@
+node_modules/
+nearline.db
+nearline-cert.json
+discover-test.log
