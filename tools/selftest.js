@@ -3,7 +3,9 @@
 //   node tools/selftest.js
 //
 // Verifies: handshake, group-key unwrap, encrypted round-trip between peers,
-// ack delivery, tamper detection, and that malformed frames don't kill the host.
+// ack delivery, tamper detection, malformed frames don't kill the host, safety
+// numbers agree across peers, delivery receipts, replay/duplicate-mid drop,
+// and history sync for a late joiner.
 
 import WebSocket from 'ws';
 import { webcrypto } from 'node:crypto';
@@ -54,7 +56,7 @@ async function makePeer(name) {
   const rawGroup = await subtle.decrypt({ name: 'AES-GCM', iv: unb64(welcome.iv) }, pairwise, unb64(welcome.wrappedGroupKey));
   const groupKey = await subtle.importKey('raw', rawGroup, 'AES-GCM', false, ['encrypt', 'decrypt']);
 
-  return { name, ws, welcome, groupKey, next };
+  return { name, ws, welcome, groupKey, rawGroup: new Uint8Array(rawGroup), next };
 }
 
 const seal = async (key, obj) => {
@@ -64,6 +66,17 @@ const seal = async (key, obj) => {
 };
 const open = async (key, f) => JSON.parse(new TextDecoder().decode(
   await subtle.decrypt({ name: 'AES-GCM', iv: unb64(f.iv) }, key, unb64(f.ciphertext))));
+
+// Mirrors client/index.html's safetyCode(): every honest peer must derive the
+// same short code from the (identical) group key, independently.
+async function safetyCode(rawGroupKeyBytes) {
+  const prefix = new TextEncoder().encode('nearline-safety-v1');
+  const combined = new Uint8Array(prefix.length + rawGroupKeyBytes.length);
+  combined.set(prefix, 0); combined.set(rawGroupKeyBytes, prefix.length);
+  const digest = new Uint8Array(await subtle.digest('SHA-256', combined));
+  const n = (i) => (digest[i] << 8 | digest[i + 1]) % 10000;
+  return [n(0), n(2), n(4)].map((x) => String(x).padStart(4, '0')).join(' ');
+}
 
 // ---- run ----------------------------------------------------------------------
 try {
@@ -75,15 +88,28 @@ try {
   const join = await alice.next('peer-join');
   check(join.name === 'Bob', 'Alice notified of Bob joining');
 
-  // Encrypted round-trip Alice -> Bob.
+  // Encrypted round-trip Alice -> Bob. Mids are random per run: the host is
+  // long-lived and its replay-drop (below) would otherwise reject a rerun's
+  // reused literal mids as duplicates of a previous run.
+  const mid1 = webcrypto.randomUUID();
   const body = { kind: 'text', text: 'hello through the void' };
   const sealed = await seal(alice.groupKey, body);
-  alice.ws.send(JSON.stringify({ type: 'msg', mid: 'm1', ...sealed }));
+  alice.ws.send(JSON.stringify({ type: 'msg', mid: mid1, ...sealed }));
   const [ack, relayed] = await Promise.all([alice.next('ack'), bob.next('msg')]);
-  check(ack.mid === 'm1', 'Alice got relay ack');
+  check(ack.mid === mid1, 'Alice got relay ack');
   check(relayed.name === 'Alice' && relayed.ciphertext === sealed.ciphertext, 'Host relayed ciphertext untouched');
   const decrypted = await open(bob.groupKey, relayed);
   check(decrypted.text === body.text, 'Bob decrypted with independently derived group key');
+
+  // Safety numbers: independently derived from the (shared) raw group key —
+  // a host handing out split keys would show up as a mismatch here.
+  const [aliceCode, bobCode] = await Promise.all([safetyCode(alice.rawGroup), safetyCode(bob.rawGroup)]);
+  check(aliceCode === bobCode, `Alice and Bob independently compute the same safety code (${aliceCode})`);
+
+  // Delivery receipt: Bob decrypted mid1, so he tells Alice; Alice should learn who.
+  bob.ws.send(JSON.stringify({ type: 'receipt', mid: mid1 }));
+  const receipt = await alice.next('receipt');
+  check(receipt.mid === mid1 && receipt.by === 'Bob', 'Alice received a delivery receipt naming Bob');
 
   // Tamper detection: flip one byte of ciphertext, decryption must throw.
   const bytes = unb64(sealed.ciphertext); bytes[0] ^= 0xff;
@@ -100,10 +126,31 @@ try {
   check(!!err.reason, `Host rejected junk frame gracefully (${err.reason})`);
 
   // Still alive after junk? Send another real message.
+  const mid2 = webcrypto.randomUUID();
   const sealed2 = await seal(alice.groupKey, { kind: 'text', text: 'still here' });
-  alice.ws.send(JSON.stringify({ type: 'msg', mid: 'm2', ...sealed2 }));
+  alice.ws.send(JSON.stringify({ type: 'msg', mid: mid2, ...sealed2 }));
   const relayed2 = await bob.next('msg');
   check((await open(bob.groupKey, relayed2)).text === 'still here', 'Host still relaying after junk frames');
+
+  // Replay protection: resend mid2 (already seen) with different content,
+  // then a genuinely new message — the duplicate must never reach Bob.
+  const sealedDupe = await seal(alice.groupKey, { kind: 'text', text: 'replayed!' });
+  alice.ws.send(JSON.stringify({ type: 'msg', mid: mid2, ...sealedDupe }));
+  const mid3 = webcrypto.randomUUID();
+  const sealed3 = await seal(alice.groupKey, { kind: 'text', text: 'genuinely new' });
+  alice.ws.send(JSON.stringify({ type: 'msg', mid: mid3, ...sealed3 }));
+  const relayed3 = await bob.next('msg');
+  check(relayed3.mid === mid3 && (await open(bob.groupKey, relayed3)).text === 'genuinely new',
+    'Duplicate mid dropped — Bob received the new message, not the replay');
+
+  // History sync: Carol joins late and should receive + decrypt prior messages.
+  const carol = await makePeer('Carol');
+  const historyTexts = [];
+  for (const m of carol.welcome.history ?? []) historyTexts.push((await open(carol.groupKey, m)).text);
+  check(historyTexts.includes('hello through the void') && historyTexts.includes('genuinely new'),
+    `Carol (late joiner) decrypted ${historyTexts.length} history messages`);
+  carol.ws.close();
+  await alice.next('peer-leave'); // Carol's own leave notice — drain before Bob's
 
   // Leave notification.
   bob.ws.close();

@@ -37,31 +37,46 @@ laptop B ──wss─┘
 2. **Handshake** — client sends its ECDH P-256 public key in `hello`; both
    sides derive the same pairwise key (ECDH → HKDF-SHA256 → AES-GCM); host
    wraps the random session **group key** under it and ships it in `welcome`.
+   Every peer also derives a **safety code** (SHA-256 of the group key) shown
+   under the status pill — compare it aloud across devices; a mismatch means
+   the host handed out different keys to different peers.
 3. **Messages** — clients AES-GCM-encrypt with the group key; the host relays
    and logs base64 gibberish (`nearline.db` is the proof). GCM's auth tag makes
-   tampering a decrypt *error*, never garbled text.
-4. **Reliability** — server pings sockets every 10 s; clients ping every 10 s
+   tampering a decrypt *error*, never garbled text. Each message carries a
+   client-generated `mid`; the host drops any repeat of a `mid` it's already
+   relayed (replay protection) and forwards a `receipt` back to the original
+   sender once a peer decrypts it (`✓✓ N got it`).
+4. **Late joiners** — `welcome` includes the last 50 messages of the session
+   (ciphertext, same as live traffic) so someone who joins mid-conversation
+   isn't starting from a blank screen; the client decrypts and renders them
+   under an "— earlier —" divider.
+5. **Reliability** — server pings sockets every 10 s; clients ping every 10 s
    and force-reconnect after 25 s of silence; exponential backoff, unsent
    messages queue and flush on reconnect; malformed frames are validated in
-   `host/protocol.js` and dropped, never crash the relay.
+   `host/protocol.js` and dropped, never crash the relay. The host also caps
+   session size (`NEARLINE_MAX_PEERS`, default 16) and rate-limits each
+   connection to blunt a flooding client.
 
-## Honest limitations (v1)
+## Honest limitations (v0.2)
 
 - Star topology, not mesh: the host leaving ends the session.
-- Metadata (names, timestamps, who-talks-when) is visible to the host.
-- The host is trusted for key distribution — a malicious host could hand out
-  its own group key (fixing this is what Signal's X3DH/ratchet is for).
-- Self-signed cert = one scary browser warning per device.
+- Metadata (names, timestamps, who-talks-when, receipts) is visible to the host.
+- The host is trusted for key distribution. **Safety codes** let peers *detect*
+  a host handing out split keys, but detection isn't prevention — a full fix
+  needs peer-to-peer key agreement (host only relays) and ideally per-message
+  ratcheting for forward secrecy (Signal's X3DH/Double Ratchet).
+- Self-signed cert = one browser warning per device (now scoped to the host's
+  actual IPs via SAN, so at least the warning isn't *also* a hostname mismatch).
 - Past sessions live in each device's localStorage, decrypted, this-device-only.
 
 ## Files
 
-- `host/server.js` — HTTPS + WebSocket relay hub
+- `host/server.js` — HTTPS + WebSocket relay hub (cert SAN, peer cap, rate limit, replay-drop, receipts, history)
 - `host/crypto.js` — ECDH/HKDF/group-key wrapping (Node WebCrypto)
 - `host/protocol.js` — frame validation (the "never trust the wire" layer)
 - `host/discovery.js` — UDP beacon + QR
-- `host/store.js` — `node:sqlite` ciphertext log
+- `host/store.js` — `node:sqlite` ciphertext log (+ history replay for late joiners)
 - `host/hotspot.ps1` — Mobile Hotspot on/off via WinRT
 - `client/index.html` — the entire client app, one file
 - `tools/discover.js` — laptop-side beacon listener
-- `tools/selftest.js` — 10-check protocol test suite
+- `tools/selftest.js` — 14-check protocol test suite

@@ -43,10 +43,11 @@ export function printJoinInfo(httpPort) {
   }
   const best = addrs[0];
   const url = `https://${best}:${httpPort}`;
-  console.log(`\n  Scan from a phone on the same hotspot/network:\n`);
+  console.log(`\n  1) Join this laptop's hotspot/network on the phone`);
+  console.log(`  2) Scan this QR code:\n`);
   qrcode.generate(url, { small: true });
+  console.log(`  3) Tap "Advanced" -> "Proceed" on the certificate warning (once per device)\n`);
   console.log(`  ${url}`);
-  console.log(`  (self-signed cert: tap Advanced -> Proceed once per device)`);
   if (addrs.length > 1) {
     console.log(`  (other interfaces: ${addrs.slice(1).map((a) => `https://${a}:${httpPort}`).join('  ')})`);
   }

@@ -4,13 +4,17 @@
 //   hello      {name, pubkey}                       first frame; starts handshake
 //   msg        {mid, iv, ciphertext}                group-key AES-GCM ciphertext
 //   file-chunk {fid, idx, total, iv, ciphertext}    chunked encrypted file
+//   receipt    {mid}                                 sender learns who decrypted it
 //   ping       {}                                   client liveness watchdog
 //
 // Host -> client:
-//   welcome    {id, hostPubkey, wrappedGroupKey, iv, peers, sessionId}
+//   welcome    {id, hostPubkey, wrappedGroupKey, iv, peers, sessionId, history}
+//              history is an array of past `msg` frames from this session
+//              (same shape as a live relayed msg), replayed for late joiners.
 //   msg        {from, name, ts, mid, iv, ciphertext}      relayed
 //   file-chunk {from, name, ts, fid, idx, total, iv, ciphertext}
 //   ack        {mid | fid+idx}                      relay confirmed, sender flips "sent"
+//   receipt    {mid, by, byId}                       forwarded to original sender only
 //   peer-join  {id, name} / peer-leave {id, name}
 //   pong       {}
 //   error      {reason}
@@ -49,6 +53,9 @@ export function parseFrame(raw) {
         || frame.idx < 0 || frame.total < 1 || frame.total > 400 || frame.idx >= frame.total
         || !isB64Field(frame.iv, 64) || !isB64Field(frame.ciphertext))
         return { ok: false, reason: 'bad file-chunk' };
+      return { ok: true, frame };
+    case 'receipt':
+      if (!isStr(frame.mid, 64)) return { ok: false, reason: 'bad receipt' };
       return { ok: true, frame };
     case 'ping':
       return { ok: true, frame };
