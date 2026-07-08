@@ -69,6 +69,14 @@ laptop B ──wss─┘
   actual IPs via SAN, so at least the warning isn't *also* a hostname mismatch).
 - Past sessions live in each device's localStorage, decrypted, this-device-only.
 
+## Where this is headed (phones-only, no laptop)
+
+The end goal is fully phone-to-phone: no laptop, true mesh, any phone can
+leave without ending the session. A browser can't do that (phones can join,
+but can't host), so it needs a real installed app with phone-developer
+tooling this machine doesn't have yet. See
+[`docs/PHONE-MESH-ROADMAP.md`](docs/PHONE-MESH-ROADMAP.md) for the plan.
+
 ## Files
 
 - `host/server.js` — HTTPS + WebSocket relay hub (cert SAN, peer cap, rate limit, replay-drop, receipts, history)
